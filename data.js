@@ -1,5 +1,5 @@
 // Infinite Trivia - verified question bank
-// Structure: QUESTION_BANK[category][level] = array of 12 questions.
+// Structure: QUESTION_BANK[category][level] = array of questions (12 original + tranche expansions; 30 per cell after tranche 1, 2026-11-27).
 // Each question: { q, choices[4], answer (index of correct choice), why }
 
 const QUESTION_BANK = {
