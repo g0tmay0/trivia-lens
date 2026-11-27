@@ -175,7 +175,7 @@
   /* ================= setup wiring (ported) ================= */
   var G = {
     mode: "solo", category: S.settings.level ? CATS[0] : CATS[0], level: S.settings.level || "High School",
-    players: [], target: 50, pool: [], deck: [], deckIdxs: [], drawIdx: 0,
+    players: [], target: 50, pool: [], deck: [], deckIdxs: [], drawIdx: 0, seen: {}, poolKey: "",
     qNum: 0, soloTotal: ROUND_N, correct: 0, bonus: 0, points: 0,
     turn: 0, review: [], locked: false, current: null,
     streaks: {}, lifelines: {}, challenge: null, timer: null, timeLeft: QTIME, source: "stage"
@@ -241,8 +241,16 @@
   }
 
   /* ================= decks (ported) ================= */
+  function freshFirst(idxs) {
+    var seen = G.seen[G.poolKey] || {};
+    var fresh = [], used = [];
+    idxs.forEach(function (i) { (seen[i] ? used : fresh).push(i); });
+    if (!fresh.length) { G.seen[G.poolKey] = {}; return shuffle(idxs); }
+    return shuffle(fresh).concat(shuffle(used));
+  }
   function buildDeck() {
     G.pool = poolFor(G.category, G.level);
+    G.poolKey = G.category + "|" + G.level;
     var idxs = G.pool.map(function (_, i) { return i; });
     if (G.mode === "daily") {
       var now = new Date(), seed = now.getFullYear() * 10000 + (now.getMonth() + 1) * 100 + now.getDate();
@@ -250,16 +258,19 @@
     } else if (G.mode === "challenge" && incoming) {
       G.deckIdxs = incoming.idx.slice(0, G.soloTotal);
     } else {
-      G.deckIdxs = shuffle(idxs);
+      G.deckIdxs = freshFirst(idxs);
     }
     G.deck = G.deckIdxs.map(function (i) { return G.pool[i]; });
     G.drawIdx = 0;
   }
   function draw() {
     if (G.drawIdx >= G.deck.length) {
-      var idxs = shuffle(G.pool.map(function (_, i) { return i; }));
+      var idxs = freshFirst(G.pool.map(function (_, i) { return i; }));
       G.deck = idxs.map(function (i) { return G.pool[i]; }); G.deckIdxs = idxs; G.drawIdx = 0;
     }
+    var seen = G.seen[G.poolKey] || (G.seen[G.poolKey] = {});
+    seen[G.deckIdxs[G.drawIdx]] = true;
+    if (Object.keys(seen).length >= G.pool.length) G.seen[G.poolKey] = {};
     return G.deck[G.drawIdx++];
   }
 
