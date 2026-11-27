@@ -191,7 +191,7 @@
   CATS.forEach(function (cat, i) {
     var b = document.createElement("button");
     b.className = "chip cat-" + i + (i === 0 ? " on" : ""); b.innerHTML = catChipHTML(cat, i); b.dataset.cat = cat;
-    b.addEventListener("click", function () { $$("#catChips .chip").forEach(function (c) { c.classList.remove("on"); }); b.classList.add("on"); G.category = cat; });
+    b.addEventListener("click", function () { $$("#catChips .chip").forEach(function (c) { c.classList.remove("on"); }); $$("#subjectChips .chip").forEach(function (c) { c.classList.remove("on"); }); b.classList.add("on"); G.category = cat; });
     $("#catChips").appendChild(b);
     var h = document.createElement("button");
     h.className = "chip cat-" + i; h.innerHTML = catChipHTML(cat, i); h.dataset.cat = cat;
@@ -202,6 +202,16 @@
       var pb = $("#playWheelBtn"); pb.classList.remove("hidden"); pb.textContent = "▶ Play " + cat;
     });
     $("#houseChips").appendChild(h);
+  });
+  /* ANY-SUBJECT v1 (2026-11-27): subject packs get their own chip row. Picking
+     a subject is the same game with G.category set to the subject name; the
+     pack lives in the banks under that name, so pool/deck/seen logic is shared. */
+  SUBJECTS.forEach(function (m, i) {
+    var b = document.createElement("button");
+    b.className = "chip subj-" + i; b.dataset.cat = m.name;
+    b.innerHTML = '<span class="cat-ico">' + m.icon + '</span><span class="cat-name">' + esc(m.name) + '</span><span class="cat-nick">' + esc(m.arena) + "</span>";
+    b.addEventListener("click", function () { $$("#catChips .chip").forEach(function (c) { c.classList.remove("on"); }); $$("#subjectChips .chip").forEach(function (c) { c.classList.remove("on"); }); b.classList.add("on"); G.category = m.name; });
+    $("#subjectChips").appendChild(b);
   });
   function segWire(id, attr, fn) {
     $$("#" + id + " button").forEach(function (b) { b.addEventListener("click", function () { $$("#" + id + " button").forEach(function (x) { x.classList.remove("on"); }); b.classList.add("on"); fn(b.dataset[attr]); }); });
@@ -286,6 +296,7 @@
     if (opts.category) {
       G.category = opts.category;
       $$("#catChips .chip").forEach(function (ch) { ch.classList.toggle("on", ch.dataset.cat === opts.category); });
+      $$("#subjectChips .chip").forEach(function (ch) { ch.classList.toggle("on", ch.dataset.cat === opts.category); });
     }
     G.source = opts.source || "stage";
     if (G.mode === "daily") {
@@ -345,8 +356,9 @@
     /* RESTYLE 2026-10-27 (cosmetic hook): tint the big board with the current
        arena's color and re-deal the question + answers with a fresh animation. */
     var ci = CATS.indexOf(G.category);
+    var si = SUBJECTS.map(function (s) { return s.name; }).indexOf(G.category);
     var gEl = $("#game");
-    gEl.style.setProperty("--catc", ci >= 0 ? TRIVIA_CATS[ci].color : "#f2a93b");
+    gEl.style.setProperty("--catc", ci >= 0 ? TRIVIA_CATS[ci].color : si >= 0 ? SUBJECTS[si].color : "#f2a93b");
     gEl.classList.remove("deal"); void gEl.offsetWidth; gEl.classList.add("deal");
     if (G.mode !== "party") {
       G.qNum++;
