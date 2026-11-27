@@ -419,3 +419,17 @@ button.chip.on,.seg button.on{border-color:#fff;background:linear-gradient(180de
   .ans.right::after,#wheelSvg path.landed{animation:none !important}
   #wheelRotor{transition-duration:.4s}
 }
+
+/* Flip Q (Phase 3): chip tags + results panel */
+.fqtag{display:inline-flex;align-items:center;gap:4px;font-size:11px;font-weight:700;color:#8a6d1f;margin-left:2px}
+.fqico{width:16px;height:16px;object-fit:contain}
+.fq-panel{margin:14px auto 4px;max-width:420px;padding:14px 16px;border:2px solid #e8c84a;border-radius:14px;background:rgba(232,200,74,.10);text-align:center}
+.fq-head{display:flex;align-items:center;justify-content:center;gap:8px;font-weight:800;letter-spacing:.02em}
+.fq-emblem{width:28px;height:28px;object-fit:contain}
+.fq-big{font-size:44px;font-weight:900;line-height:1.1;color:#b8912a}
+.fq-delta{font-size:15px;font-weight:700}
+.fq-xp{font-weight:700;margin-top:2px}
+.fq-rank{font-size:13px;opacity:.85;margin-top:2px}
+.fq-bar{height:8px;border-radius:99px;background:rgba(128,128,128,.25);margin:8px 4px 4px;overflow:hidden}
+.fq-fill{height:100%;border-radius:99px;background:linear-gradient(90deg,#e8c84a,#d4a017)}
+.fq-note{font-size:11px;opacity:.6;margin-top:4px}

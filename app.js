@@ -178,7 +178,8 @@
     players: [], target: 50, pool: [], deck: [], deckIdxs: [], drawIdx: 0, seen: {}, poolKey: "",
     qNum: 0, soloTotal: ROUND_N, correct: 0, bonus: 0, points: 0,
     turn: 0, review: [], locked: false, current: null,
-    streaks: {}, lifelines: {}, challenge: null, timer: null, timeLeft: QTIME, source: "stage"
+    streaks: {}, lifelines: {}, challenge: null, timer: null, timeLeft: QTIME, source: "stage",
+    sessionXp: 0, fqBefore: 100
   };
   G.category = CATS[0];
   function actorKey() { return G.mode === "party" ? "p" + G.turn : "solo"; }
@@ -186,7 +187,7 @@
 
   function catChipHTML(cat, i) {
     var m = TRIVIA_CATS[i];
-    return '<span class="cat-ico">' + m.icon + '</span><span class="cat-name">' + esc(cat) + '</span><span class="cat-nick">' + esc(m.arena) + "</span>";
+    return '<span class="cat-ico">' + m.icon + '</span><span class="cat-name">' + esc(cat) + '</span><span class="cat-nick">' + esc(m.arena) + '</span><span class="fqtag"></span>';
   }
   CATS.forEach(function (cat, i) {
     var b = document.createElement("button");
@@ -209,7 +210,7 @@
   SUBJECTS.forEach(function (m, i) {
     var b = document.createElement("button");
     b.className = "chip subj-" + i; b.dataset.cat = m.name;
-    b.innerHTML = '<span class="cat-ico">' + m.icon + '</span><span class="cat-name">' + esc(m.name) + '</span><span class="cat-nick">' + esc(m.arena) + "</span>";
+    b.innerHTML = '<span class="cat-ico">' + m.icon + '</span><span class="cat-name">' + esc(m.name) + '</span><span class="cat-nick">' + esc(m.arena) + '</span><span class="fqtag"></span>';
     b.addEventListener("click", function () { $$("#catChips .chip").forEach(function (c) { c.classList.remove("on"); }); $$("#subjectChips .chip").forEach(function (c) { c.classList.remove("on"); }); b.classList.add("on"); G.category = m.name; });
     $("#subjectChips").appendChild(b);
   });
@@ -273,7 +274,70 @@
     G.deck = G.deckIdxs.map(function (i) { return G.pool[i]; });
     G.drawIdx = 0;
   }
-  function draw() {
+  /* ---------------- FLIP Q + XP (Phase 3) ----------------
+   Flip Q is a GAME metric — a per-subject skill rating for fun and motivation.
+   It is NOT an IQ score and is never presented as one; the label is always "Flip Q".
+
+   Formula (documented so it can be tuned honestly):
+   - Each subject (category or subject pack) starts at a neutral Flip Q of 100.
+   - We track an exponential moving average of the player's correctness in that
+     subject (emaAcc, alpha = 0.12 per answered question, starting at 0.5), so
+     RECENT answers weigh more than old ones — the average forgets exponentially.
+   - We also track an EMA of the difficulty of questions answered (emaDiff):
+     Middle School 0.85, High School 1.0, Expert 1.2. Playing at Expert both
+     swings emaAcc against harder material and raises the multiplier, so Expert
+     performance moves Flip Q the most.
+   - Flip Q = clamp(40..160, round(100 + 100 * (emaAcc - 0.5) * emaDiff)).
+     Perfect play at Expert trends toward ~160; the floor is 40.
+   XP is global: a correct answer earns 10 (Middle School) / 15 (High School) /
+   25 (Expert) XP. Levels are a simple cumulative ladder with playful ranks.
+   Persistence: localStorage on this device/browser only. */
+const FQ_KEY = 'triviaLensProgressV1';
+const FQ_ALPHA = 0.12;
+const FQ_DIFF = { 'Middle School': 0.85, 'High School': 1.0, 'Expert': 1.2 };
+const XP_BY_LEVEL = { 'Middle School': 10, 'High School': 15, 'Expert': 25 };
+const RANKS = [
+  { at: 0, name: 'Newcomer' }, { at: 100, name: 'Brain Warmer' }, { at: 250, name: 'Fact Finder' },
+  { at: 500, name: 'Trivia Tracker' }, { at: 900, name: 'Sharp Shooter' }, { at: 1400, name: 'Knowledge Knight' },
+  { at: 2000, name: 'Brainstormer' }, { at: 2800, name: 'Sage of the Square' }, { at: 3800, name: 'Fulcrum Mind' },
+  { at: 5000, name: 'Lens Legend' }
+];
+function fqDefaultSubject() { return { emaAcc: 0.5, emaDiff: 1.0, answered: 0, correct: 0, games: 0 }; }
+function loadProgress() {
+  try {
+    const raw = localStorage.getItem(FQ_KEY);
+    if (raw) { const p = JSON.parse(raw); if (p && typeof p.xp === 'number' && p.subjects) return p; }
+  } catch (e) {}
+  return { xp: 0, games: 0, subjects: {} };
+}
+const PROGRESS = loadProgress();
+function saveProgress() { try { localStorage.setItem(FQ_KEY, JSON.stringify(PROGRESS)); } catch (e) {} }
+function fqSubject(name) { if (!PROGRESS.subjects[name]) PROGRESS.subjects[name] = fqDefaultSubject(); return PROGRESS.subjects[name]; }
+function flipQ(name) {
+  const s = PROGRESS.subjects[name]; if (!s) return 100;
+  return Math.max(40, Math.min(160, Math.round(100 + 100 * (s.emaAcc - 0.5) * s.emaDiff)));
+}
+function recordAnswer(correct) {
+  const s = fqSubject(G.category);
+  s.emaAcc += FQ_ALPHA * ((correct ? 1 : 0) - s.emaAcc);
+  s.emaDiff += FQ_ALPHA * ((FQ_DIFF[G.level] || 1.0) - s.emaDiff);
+  s.answered++; if (correct) { s.correct++; PROGRESS.xp += XP_BY_LEVEL[G.level] || 10; G.sessionXp += XP_BY_LEVEL[G.level] || 10; }
+  saveProgress();
+}
+function rankFor(xp) {
+  let cur = RANKS[0], next = null;
+  for (let i = 0; i < RANKS.length; i++) { if (xp >= RANKS[i].at) { cur = RANKS[i]; next = RANKS[i + 1] || null; } }
+  return { cur, next };
+}
+function refreshFqTags() {
+  $$("#catChips .chip, #subjectChips .chip").forEach(function (ch) {
+    const tag = ch.querySelector(".fqtag"); if (!tag) return;
+    tag.innerHTML = '<img class="fqico" src="flip-q-emblem.svg" alt="">Flip Q ' + flipQ(ch.dataset.cat);
+  });
+}
+refreshFqTags();
+
+function draw() {
     if (G.drawIdx >= G.deck.length) {
       var idxs = freshFirst(G.pool.map(function (_, i) { return i; }));
       G.deck = idxs.map(function (i) { return G.pool[i]; }); G.deckIdxs = idxs; G.drawIdx = 0;
@@ -307,6 +371,8 @@
     if (G.mode === "challenge" && incoming) G.challenge = { name: incoming.name || "Your friend", score: incoming.score };
     buildDeck();
     G.qNum = 0; G.correct = 0; G.bonus = 0; G.points = 0; G.review = []; G.turn = 0;
+    G.sessionXp = 0; G.fqBefore = flipQ(G.category);
+    if (G.mode !== "party") { fqSubject(G.category).games++; PROGRESS.games++; saveProgress(); }
     if (G.mode === "party") {
       var n = parseInt(($("#countSeg .on") || {}).dataset ? $("#countSeg .on").dataset.n : "2", 10);
       G.players = [];
@@ -401,6 +467,7 @@
   }
 
   function finishAnswer(right, pickedText, correctText) {
+    if (G.mode !== "party") recordAnswer(right);
     G.locked = true; stopTimer();
     var q = G.current, card = $("#game");
     card.classList.remove("pop", "shake"); void card.offsetWidth;
@@ -537,6 +604,27 @@
         var rw = document.createElement("div"); rw.textContent = r.why;
         d.appendChild(rq); d.appendChild(ra); d.appendChild(rw); rev.appendChild(d);
       });
+      var fqAfter = flipQ(G.category), fqDelta = fqAfter - G.fqBefore;
+      var rk = rankFor(PROGRESS.xp);
+      var panel = document.createElement("div"); panel.className = "fq-panel"; panel.id = "fqPanel";
+      var pctToNext = rk.next ? Math.round((PROGRESS.xp - rk.cur.at) / (rk.next.at - rk.cur.at) * 100) : 100;
+      panel.innerHTML =
+        '<div class="fq-head"><img class="fq-emblem" src="flip-q-emblem.svg" alt="Flip Q emblem"><span>Flip Q · ' + esc(G.category) + '</span></div>' +
+        '<div class="fq-big"><span id="fqNow">' + G.fqBefore + '</span><span class="fq-delta" id="fqDelta"></span></div>' +
+        '<div class="fq-xp">+' + G.sessionXp + ' XP this game · ' + PROGRESS.xp + ' XP total</div>' +
+        '<div class="fq-rank">Level: <b>' + esc(rk.cur.name) + '</b>' + (rk.next ? ' · ' + (rk.next.at - PROGRESS.xp) + ' XP to ' + esc(rk.next.name) : ' · top rank!') + '</div>' +
+        '<div class="fq-bar"><div class="fq-fill" style="width:' + pctToNext + '%"></div></div>' +
+        '<div class="fq-note">Progress saved on this device.</div>';
+      body.appendChild(panel);
+      refreshFqTags();
+      (function () {
+        var el = document.getElementById("fqNow"), dEl = document.getElementById("fqDelta");
+        if (dEl) dEl.textContent = fqDelta > 0 ? " (+" + fqDelta + " this game)" : fqDelta < 0 ? " (" + fqDelta + " this game)" : " (no change)";
+        if (!el) return;
+        var from = G.fqBefore, to = fqAfter, t0 = null;
+        function step(ts) { if (!t0) t0 = ts; var p = Math.min(1, (ts - t0) / 700); el.textContent = Math.round(from + (to - from) * p); if (p < 1) requestAnimationFrame(step); }
+        requestAnimationFrame(step);
+      })();
       body.appendChild(rev);
     } else {
       S.records.partyGames++;
@@ -747,6 +835,8 @@
     landedIndexForRotation: landedIndexForRotation,
     startGame: startGame,
     poolFor: poolFor,
-    wedges: WHEEL_WEDGES
+    wedges: WHEEL_WEDGES,
+    flipQ: flipQ,
+    progress: function () { return PROGRESS; }
   };
 })();
